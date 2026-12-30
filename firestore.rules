@@ -1,0 +1,296 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ===== Hardened Global Primitives =====
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+    function incoming() {
+      return request.resource.data;
+    }
+    function existing() {
+      return resource.data;
+    }
+    function isSignedIn() {
+      return request.auth != null;
+    }
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+    function isValidHexOrColor(s) {
+      return s is string && s.size() >= 4 && s.size() <= 16;
+    }
+    function isValidPhotoUrl(u) {
+      return u is string && u.size() <= 512 && (u.size() == 0 || u.matches('^https://.*'));
+    }
+    function isFriendPair(a, b) {
+      return (a < b && exists(/databases/$(database)/documents/friendships/$(a + '_' + b))) ||
+             (b < a && exists(/databases/$(database)/documents/friendships/$(b + '_' + a)));
+    }
+
+    // ===== Entity Validators =====
+    function isValidSkinSummary(sk) {
+      return sk is map &&
+        sk.keys().hasAll(['skin', 'hair', 'outfit', 'accent', 'hat', 'scarf', 'aura', 'rodGlow', 'hatStyle', 'hairStyle', 'robeStyle', 'auraEnabled']) &&
+        sk.keys().hasOnly(['skin', 'hair', 'outfit', 'accent', 'hat', 'scarf', 'aura', 'rodGlow', 'hatStyle', 'hairStyle', 'robeStyle', 'auraEnabled']) &&
+        isValidHexOrColor(sk.skin) &&
+        isValidHexOrColor(sk.hair) &&
+        isValidHexOrColor(sk.outfit) &&
+        isValidHexOrColor(sk.accent) &&
+        isValidHexOrColor(sk.hat) &&
+        isValidHexOrColor(sk.scarf) &&
+        isValidHexOrColor(sk.aura) &&
+        isValidHexOrColor(sk.rodGlow) &&
+        sk.hatStyle in ['conical', 'bamboo_wide', 'crown', 'hood', 'none'] &&
+        sk.hairStyle in ['short', 'ponytail', 'long', 'wild'] &&
+        sk.robeStyle in ['tunic', 'martial', 'celestial'] &&
+        sk.auraEnabled is bool;
+    }
+
+    function isValidPublicProfile(data, uid) {
+      return data.keys().hasAll([
+          'uid', 'displayName', 'nameLower', 'level', 'rodPower',
+          'equippedRodId', 'skinSummary', 'hasRenamed', 'lastNameChangedAt',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'displayName', 'nameLower', 'level', 'rodPower',
+          'equippedRodId', 'skinSummary', 'photoUrl', 'hasRenamed',
+          'lastNameChangedAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.uid is string && data.uid == uid && isValidId(data.uid) &&
+        data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 24 &&
+        data.nameLower is string && data.nameLower.size() >= 2 && data.nameLower.size() <= 24 &&
+        data.level is int && data.level >= 1 && data.level <= 99999 &&
+        data.rodPower is number && data.rodPower >= 0 && data.rodPower <= 1000000000000 &&
+        data.equippedRodId is string && data.equippedRodId.size() >= 1 && data.equippedRodId.size() <= 64 &&
+        isValidSkinSummary(data.skinSummary) &&
+        (!('photoUrl' in data) || isValidPhotoUrl(data.photoUrl)) &&
+        data.hasRenamed is bool &&
+        data.lastNameChangedAt is timestamp &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCloudSave(data, uid) {
+      return data.keys().hasAll(['ownerUid', 'schemaVersion', 'revision', 'savedAt', 'profileData']) &&
+        data.keys().hasOnly(['ownerUid', 'schemaVersion', 'revision', 'savedAt', 'profileData']) &&
+        data.ownerUid is string && data.ownerUid == uid &&
+        data.schemaVersion is int && data.schemaVersion >= 1 && data.schemaVersion <= 100 &&
+        data.revision is int && data.revision >= 0 && data.revision <= 100000000 &&
+        data.savedAt is timestamp &&
+        data.profileData is map &&
+        data.profileData.size() <= 60;
+    }
+
+    function isValidFriendRequest(data, reqId) {
+      return data.keys().hasAll(['fromUid', 'toUid', 'fromName', 'toName', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['fromUid', 'toUid', 'fromName', 'toName', 'status', 'createdAt', 'updatedAt']) &&
+        isValidId(data.fromUid) && isValidId(data.toUid) &&
+        data.fromUid != data.toUid &&
+        reqId == data.fromUid + '_' + data.toUid &&
+        data.fromName is string && data.fromName.size() >= 1 && data.fromName.size() <= 24 &&
+        data.toName is string && data.toName.size() >= 1 && data.toName.size() <= 24 &&
+        data.status in ['pending', 'accepted', 'declined'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidFriendship(data, pairId) {
+      return data.keys().hasAll(['uidA', 'uidB', 'participants', 'createdAt']) &&
+        data.keys().hasOnly(['uidA', 'uidB', 'participants', 'createdAt']) &&
+        isValidId(data.uidA) && isValidId(data.uidB) &&
+        data.uidA < data.uidB &&
+        pairId == data.uidA + '_' + data.uidB &&
+        data.participants is list &&
+        data.participants.size() == 2 &&
+        data.participants[0] == data.uidA &&
+        data.participants[1] == data.uidB &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidPartyInvite(data, invId) {
+      return data.keys().hasAll(['fromUid', 'fromName', 'toUid', 'hostPeerId', 'roomId', 'createdAt']) &&
+        data.keys().hasOnly(['fromUid', 'fromName', 'toUid', 'hostPeerId', 'roomId', 'createdAt']) &&
+        isValidId(data.fromUid) && isValidId(data.toUid) &&
+        data.fromUid != data.toUid &&
+        invId == data.fromUid + '_' + data.toUid &&
+        data.fromName is string && data.fromName.size() >= 1 && data.fromName.size() <= 24 &&
+        data.hostPeerId is string && data.hostPeerId.size() >= 1 && data.hostPeerId.size() <= 128 &&
+        data.roomId is string && data.roomId.size() >= 1 && data.roomId.size() <= 32 &&
+        data.createdAt is timestamp;
+    }
+
+    // ===== 1. Public Profiles (No PII; Search + Friend Preview + 7-Day Rename Lock) =====
+    match /publicProfiles/{uid} {
+      allow get: if isSignedIn() && isValidId(uid);
+      allow list: if isSignedIn() && request.query.limit != null && request.query.limit <= 20;
+
+      allow create: if isVerifiedUser() &&
+        isOwner(uid) &&
+        isValidId(uid) &&
+        isValidPublicProfile(incoming(), uid) &&
+        incoming().hasRenamed == false &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        incoming().lastNameChangedAt == request.time;
+
+      allow update: if isVerifiedUser() &&
+        isOwner(uid) &&
+        isValidId(uid) &&
+        isValidPublicProfile(incoming(), uid) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          // Action A: Progress & Skin Sync (cannot alter name or rename cooldown)
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['level', 'rodPower', 'equippedRodId', 'skinSummary', 'photoUrl', 'updatedAt'])
+          ) ||
+          // Action B: Display Name Rename (first custom rename free; subsequent renames require 7-day cooldown via request.time)
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'nameLower', 'hasRenamed', 'lastNameChangedAt', 'updatedAt']) &&
+            incoming().hasRenamed == true &&
+            incoming().lastNameChangedAt == request.time &&
+            (
+              existing().hasRenamed == false ||
+              request.time >= existing().lastNameChangedAt + duration.value(7, 'd')
+            )
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    // ===== 2. Private Cloud Save (Owner-Only, No Base64 Blobs) =====
+    match /users/{uid}/private/save {
+      allow get: if isOwner(uid) && isValidId(uid);
+      allow list: if false;
+
+      allow create: if isVerifiedUser() &&
+        isOwner(uid) &&
+        isValidId(uid) &&
+        isValidCloudSave(incoming(), uid) &&
+        incoming().savedAt == request.time;
+
+      allow update: if isVerifiedUser() &&
+        isOwner(uid) &&
+        isValidId(uid) &&
+        isValidCloudSave(incoming(), uid) &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().savedAt == request.time;
+
+      allow delete: if isVerifiedUser() && isOwner(uid) && isValidId(uid);
+    }
+
+    // ===== 3. Friend Requests =====
+    match /friendRequests/{reqId} {
+      allow get: if isSignedIn() && isValidId(reqId) && (
+        existing().fromUid == request.auth.uid || existing().toUid == request.auth.uid
+      );
+      allow list: if isSignedIn() &&
+        request.query.limit != null && request.query.limit <= 30 && (
+          resource.data.fromUid == request.auth.uid ||
+          resource.data.toUid == request.auth.uid
+        );
+
+      allow create: if isVerifiedUser() &&
+        isValidId(reqId) &&
+        isValidFriendRequest(incoming(), reqId) &&
+        incoming().fromUid == request.auth.uid &&
+        incoming().status == 'pending' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/publicProfiles/$(incoming().toUid));
+
+      allow update: if isVerifiedUser() &&
+        isValidId(reqId) &&
+        isValidFriendRequest(incoming(), reqId) &&
+        existing().status == 'pending' &&
+        incoming().fromUid == existing().fromUid &&
+        incoming().toUid == existing().toUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) &&
+        existing().toUid == request.auth.uid &&
+        incoming().status in ['accepted', 'declined'];
+
+      allow delete: if isVerifiedUser() && isValidId(reqId) && (
+        existing().fromUid == request.auth.uid || existing().toUid == request.auth.uid
+      );
+    }
+
+    // ===== 4. Friendships (Atomic Create Verified Against Accepted FriendRequest) =====
+    match /friendships/{pairId} {
+      allow get: if isSignedIn() && isValidId(pairId) && (
+        request.auth.uid in existing().participants
+      );
+      allow list: if isSignedIn() &&
+        request.query.limit != null && request.query.limit <= 50 &&
+        request.auth.uid in resource.data.participants;
+
+      allow create: if isVerifiedUser() &&
+        isValidId(pairId) &&
+        isValidFriendship(incoming(), pairId) &&
+        request.auth.uid in incoming().participants &&
+        incoming().createdAt == request.time && (
+          (
+            existsAfter(/databases/$(database)/documents/friendRequests/$(incoming().uidA + '_' + incoming().uidB)) &&
+            getAfter(/databases/$(database)/documents/friendRequests/$(incoming().uidA + '_' + incoming().uidB)).data.status == 'accepted' &&
+            getAfter(/databases/$(database)/documents/friendRequests/$(incoming().uidA + '_' + incoming().uidB)).data.toUid == request.auth.uid
+          ) ||
+          (
+            existsAfter(/databases/$(database)/documents/friendRequests/$(incoming().uidB + '_' + incoming().uidA)) &&
+            getAfter(/databases/$(database)/documents/friendRequests/$(incoming().uidB + '_' + incoming().uidA)).data.status == 'accepted' &&
+            getAfter(/databases/$(database)/documents/friendRequests/$(incoming().uidB + '_' + incoming().uidA)).data.toUid == request.auth.uid
+          )
+        );
+
+      allow update: if false;
+
+      allow delete: if isVerifiedUser() && isValidId(pairId) && (
+        request.auth.uid in existing().participants
+      );
+    }
+
+    // ===== 5. Party Invites (Friends Only) =====
+    match /partyInvites/{invId} {
+      allow get: if isSignedIn() && isValidId(invId) && (
+        existing().fromUid == request.auth.uid || existing().toUid == request.auth.uid
+      );
+      allow list: if isSignedIn() &&
+        request.query.limit != null && request.query.limit <= 15 && (
+          resource.data.toUid == request.auth.uid ||
+          resource.data.fromUid == request.auth.uid
+        );
+
+      allow create: if isVerifiedUser() &&
+        isValidId(invId) &&
+        isValidPartyInvite(incoming(), invId) &&
+        incoming().fromUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        isFriendPair(incoming().fromUid, incoming().toUid);
+
+      allow update: if isVerifiedUser() &&
+        isValidId(invId) &&
+        isValidPartyInvite(incoming(), invId) &&
+        existing().fromUid == request.auth.uid &&
+        incoming().fromUid == existing().fromUid &&
+        incoming().toUid == existing().toUid &&
+        incoming().createdAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['fromName', 'hostPeerId', 'roomId', 'createdAt']) &&
+        isFriendPair(incoming().fromUid, incoming().toUid);
+
+      allow delete: if isVerifiedUser() && isValidId(invId) && (
+        existing().fromUid == request.auth.uid || existing().toUid == request.auth.uid
+      );
+    }
+  }
+}

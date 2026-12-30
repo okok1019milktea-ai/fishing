@@ -1,0 +1,128 @@
+{
+  "entities": {
+    "PublicProfile": {
+      "title": "PublicProfile",
+      "description": "Public angler profile without PII (no email). Used for search, friend cards, skin preview, and 7-day rename cooldown enforcement.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "displayName": { "type": "string", "minLength": 2, "maxLength": 24 },
+        "nameLower": { "type": "string", "minLength": 2, "maxLength": 24 },
+        "level": { "type": "integer", "minimum": 1, "maximum": 99999 },
+        "rodPower": { "type": "number", "minimum": 0, "maximum": 1000000000000 },
+        "equippedRodId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "skinSummary": {
+          "type": "object",
+          "properties": {
+            "skin": { "type": "string", "maxLength": 16 },
+            "hair": { "type": "string", "maxLength": 16 },
+            "outfit": { "type": "string", "maxLength": 16 },
+            "accent": { "type": "string", "maxLength": 16 },
+            "hat": { "type": "string", "maxLength": 16 },
+            "scarf": { "type": "string", "maxLength": 16 },
+            "aura": { "type": "string", "maxLength": 16 },
+            "rodGlow": { "type": "string", "maxLength": 16 },
+            "hatStyle": { "type": "string", "maxLength": 24 },
+            "hairStyle": { "type": "string", "maxLength": 24 },
+            "robeStyle": { "type": "string", "maxLength": 24 },
+            "auraEnabled": { "type": "boolean" }
+          }
+        },
+        "photoUrl": { "type": "string", "maxLength": 512 },
+        "hasRenamed": { "type": "boolean" },
+        "lastNameChangedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "nameLower",
+        "level",
+        "rodPower",
+        "equippedRodId",
+        "skinSummary",
+        "hasRenamed",
+        "lastNameChangedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CloudSave": {
+      "title": "CloudSave",
+      "description": "Owner-only compact cloud save document (excludes custom PNG base64 blobs).",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "schemaVersion": { "type": "integer", "minimum": 1, "maximum": 100 },
+        "revision": { "type": "integer", "minimum": 0, "maximum": 100000000 },
+        "savedAt": { "type": "string", "format": "date-time" },
+        "profileData": { "type": "object" }
+      },
+      "required": ["ownerUid", "schemaVersion", "revision", "savedAt", "profileData"]
+    },
+    "FriendRequest": {
+      "title": "FriendRequest",
+      "description": "Pending, accepted, or declined friend request with deterministic ID fromUid_toUid.",
+      "type": "object",
+      "properties": {
+        "fromUid": { "type": "string", "maxLength": 128 },
+        "toUid": { "type": "string", "maxLength": 128 },
+        "fromName": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "toName": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "status": { "type": "string", "enum": ["pending", "accepted", "declined"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["fromUid", "toUid", "fromName", "toName", "status", "createdAt", "updatedAt"]
+    },
+    "Friendship": {
+      "title": "Friendship",
+      "description": "Symmetric friendship record with sorted deterministic ID minUid_maxUid.",
+      "type": "object",
+      "properties": {
+        "uidA": { "type": "string", "maxLength": 128 },
+        "uidB": { "type": "string", "maxLength": 128 },
+        "participants": { "type": "array", "items": { "type": "string" } },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uidA", "uidB", "participants", "createdAt"]
+    },
+    "PartyInvite": {
+      "title": "PartyInvite",
+      "description": "Real-time co-op PeerJS party invite sent only between accepted friends.",
+      "type": "object",
+      "properties": {
+        "fromUid": { "type": "string", "maxLength": 128 },
+        "fromName": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "toUid": { "type": "string", "maxLength": 128 },
+        "hostPeerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "roomId": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["fromUid", "fromName", "toUid", "hostPeerId", "roomId", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/publicProfiles/{uid}": {
+      "schema": { "$ref": "#/entities/PublicProfile" },
+      "description": "Public angler profiles (no PII) for name/UID search, friend inspection, and server-enforced 7-day rename cooldown."
+    },
+    "/users/{uid}/private/save": {
+      "schema": { "$ref": "#/entities/CloudSave" },
+      "description": "Private owner-only cloud save snapshot without base64 images."
+    },
+    "/friendRequests/{reqId}": {
+      "schema": { "$ref": "#/entities/FriendRequest" },
+      "description": "Friend requests keyed deterministically by fromUid_toUid."
+    },
+    "/friendships/{pairId}": {
+      "schema": { "$ref": "#/entities/Friendship" },
+      "description": "Accepted friendships keyed deterministically by sorted minUid_maxUid."
+    },
+    "/partyInvites/{invId}": {
+      "schema": { "$ref": "#/entities/PartyInvite" },
+      "description": "Live PeerJS co-op room invites between accepted friends keyed by fromUid_toUid."
+    }
+  }
+}
