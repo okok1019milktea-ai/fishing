@@ -110,6 +110,9 @@ import {
 } from './types/game';
 import {
   auth,
+  cancelDesktopSignIn,
+  completeRedirectSignIn,
+  isDesktopApp,
   isQuotaError,
   signInWithGoogle,
   signOutGoogle,
@@ -244,6 +247,7 @@ export default function App() {
   const [authReady, setAuthReady] = useState(false);
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [authBusy, setAuthBusy] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
   const [myPublic, setMyPublic] = useState<PublicProfileDoc | null>(null);
   const [friendships, setFriendships] = useState<FriendshipDoc[]>([]);
   const [friendProfiles, setFriendProfiles] = useState<PublicProfileDoc[]>([]);
@@ -571,10 +575,23 @@ export default function App() {
 
   // Auth listener & initial profile/cloud save hydration
   useEffect(() => {
+    void completeRedirectSignIn().then((res) => {
+      if (res.error) {
+        const detail = res.code ? ` (${res.code})` : '';
+        setAuthError(
+          loc === 'vi'
+            ? `Đăng nhập Google thất bại${detail}: ${res.error}`
+            : `Google sign-in failed${detail}: ${res.error}`
+        );
+      }
+    });
+
     const unsub = onAuthStateChanged(auth, (user) => {
       setAuthUser(user);
       setAuthReady(true);
-      if (!user) {
+      if (user) {
+        setAuthError(null);
+      } else {
         cloudLoadedUidRef.current = null;
         setMyPublic(null);
         setFriendships([]);
@@ -588,7 +605,7 @@ export default function App() {
       }
     });
     return unsub;
-  }, []);
+  }, [loc]);
 
   useEffect(() => {
     const uid = authUser?.uid;
@@ -704,17 +721,34 @@ export default function App() {
   const handleSignInGoogle = useCallback(async () => {
     if (!navigator.onLine) {
       setIsOnline(false);
-      notify(loc === 'vi' ? 'Cần kết nối Internet để đăng nhập Google.' : 'Internet required to sign in.', 'err');
+      const offlineMsg = loc === 'vi' ? 'Cần kết nối Internet để đăng nhập Google.' : 'Internet required to sign in.';
+      setAuthError(offlineMsg);
+      notify(offlineMsg, 'err');
       return;
     }
+    setAuthError(null);
     setAuthBusy(true);
     try {
-      await signInWithGoogle();
-      notify(loc === 'vi' ? 'Đăng nhập Google thành công!' : 'Signed in with Google!', 'ok');
+      const user = await signInWithGoogle();
+      if (user) {
+        setAuthError(null);
+        notify(loc === 'vi' ? 'Đăng nhập Google thành công!' : 'Signed in with Google!', 'ok');
+      }
     } catch (e) {
+      const code = (e as { code?: string })?.code || '';
       const msg = e instanceof Error ? e.message : '';
-      if (!msg.includes('popup-closed-by-user')) {
-        notify(loc === 'vi' ? 'Không thể đăng nhập Google. Vui lòng thử lại.' : 'Google sign-in failed.', 'err');
+      const cancelled =
+        code.includes('popup-closed-by-user') ||
+        code.includes('cancelled-by-user') ||
+        msg.includes('popup-closed-by-user');
+      if (!cancelled) {
+        const detail = code ? ` (${code})` : '';
+        const text =
+          loc === 'vi'
+            ? `Đăng nhập Google thất bại${detail}: ${msg || 'Vui lòng thử lại.'}`
+            : `Google sign-in failed${detail}: ${msg || 'Please try again.'}`;
+        setAuthError(text);
+        notify(text, 'err');
       }
     } finally {
       setAuthBusy(false);
@@ -1799,20 +1833,30 @@ export default function App() {
                   {loc === 'vi' ? 'Đang kiểm tra đăng nhập...' : 'Checking sign-in...'}
                 </div>
               ) : !authUser ? (
-                <button
-                  onClick={() => void handleSignInGoogle()}
-                  disabled={authBusy || !isOnline}
-                  className="hwf-btn rpg-btn-gold min-h-[50px] px-7 py-3 rounded-none inline-flex items-center gap-2.5 font-bold text-sm sm:text-base shadow-xl cursor-pointer disabled:opacity-50"
-                >
-                  <LogIn className="w-5 h-5" />
-                  {authBusy
-                    ? loc === 'vi'
-                      ? 'Đang đăng nhập...'
-                      : 'Signing in...'
-                    : loc === 'vi'
-                      ? 'Đăng nhập Google để chơi'
-                      : 'Sign in with Google to Play'}
-                </button>
+                <>
+                  <button
+                    onClick={() => void handleSignInGoogle()}
+                    disabled={authBusy || !isOnline}
+                    className="hwf-btn rpg-btn-gold min-h-[50px] px-7 py-3 rounded-none inline-flex items-center gap-2.5 font-bold text-sm sm:text-base shadow-xl cursor-pointer disabled:opacity-50"
+                  >
+                    <LogIn className="w-5 h-5" />
+                    {authBusy
+                      ? loc === 'vi'
+                        ? 'Đang đăng nhập...'
+                        : 'Signing in...'
+                      : loc === 'vi'
+                        ? 'Đăng nhập Google để chơi'
+                        : 'Sign in with Google to Play'}
+                  </button>
+                  {authBusy && isDesktopApp() && (
+                    <button
+                      onClick={() => void cancelDesktopSignIn()}
+                      className="hwf-btn rpg-tile min-h-[50px] px-5 py-3 rounded-none text-[#FFF2D4] font-bold text-sm cursor-pointer"
+                    >
+                      {loc === 'vi' ? 'Hủy' : 'Cancel'}
+                    </button>
+                  )}
+                </>
               ) : (
                 <>
                   <button
@@ -1841,6 +1885,23 @@ export default function App() {
                 </>
               )}
             </div>
+
+            {!authUser && authBusy && isDesktopApp() && (
+              <div className="mt-3 max-w-lg border-2 border-[#F0C76B] bg-[#2A1D12]/95 rounded-none px-3.5 py-2.5 text-xs text-[#FFE082] leading-relaxed">
+                {loc === 'vi'
+                  ? 'Đang mở trình duyệt Chrome/Edge để đăng nhập Google an toàn. Sau khi xong, game sẽ tự động quay lại.'
+                  : 'Opening your default browser (Chrome/Edge) for secure Google Sign-In. The game will resume automatically.'}
+              </div>
+            )}
+
+            {!authUser && authError && (
+              <div className="mt-3 max-w-lg border-2 border-red-400 bg-red-950/90 rounded-none px-3.5 py-2.5 text-xs text-red-100 leading-relaxed break-words">
+                <div className="font-bold text-red-200">
+                  {loc === 'vi' ? 'Chi tiết lỗi đăng nhập' : 'Sign-in error details'}
+                </div>
+                <div className="mt-0.5 font-mono text-[11px]">{authError}</div>
+              </div>
+            )}
 
             {!authUser && authReady && (
               <p className="mt-4 max-w-lg rpg-panel rounded-none px-3.5 py-2.5 text-xs text-[#F2E0BA] leading-relaxed">

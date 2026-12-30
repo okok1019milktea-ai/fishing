@@ -26,33 +26,36 @@ function obfuscateAssets() {
     return;
   }
 
-  const jsFiles = fs.readdirSync(assetsDir).filter((f) => f.endsWith('.js'));
+  // Only obfuscate our game code bundles — keep vendor (React, Firebase, PeerJS) untouched for reliability & speed
+  const jsFiles = fs
+    .readdirSync(assetsDir)
+    .filter((f) => f.endsWith('.js') && !f.startsWith('vendor-') && f !== 'vendor.js');
+
   for (const file of jsFiles) {
     const fullPath = path.join(assetsDir, file);
     const code = fs.readFileSync(fullPath, 'utf8');
-    console.log(`Obfuscating ${file} (${(code.length / 1024).toFixed(1)} KB)...`);
+    console.log(`Obfuscating game bundle ${file} (${(code.length / 1024).toFixed(1)} KB)...`);
 
     const obfuscated = JavaScriptObfuscator.obfuscate(code, {
       compact: true,
       controlFlowFlattening: false,
       deadCodeInjection: false,
       debugProtection: false,
-      disableConsoleOutput: true,
+      disableConsoleOutput: false,
       identifierNamesGenerator: 'hexadecimal',
       log: false,
       numbersToExpressions: false,
       renameGlobals: false,
       selfDefending: false,
       simplify: true,
-      splitStrings: true,
-      splitStringsChunkLength: 10,
+      splitStrings: false,
       stringArray: true,
       stringArrayCallsTransform: true,
       stringArrayEncoding: ['base64'],
       stringArrayIndexShift: true,
       stringArrayRotate: true,
       stringArrayShuffle: true,
-      stringArrayThreshold: 0.45,
+      stringArrayThreshold: 0.5,
       transformObjectKeys: false,
       unicodeEscapeSequence: false,
       sourceMap: false,
