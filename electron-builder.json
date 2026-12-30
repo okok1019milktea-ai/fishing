@@ -33,9 +33,10 @@
     "allowToChangeInstallationDirectory": true,
     "createDesktopShortcut": true,
     "createStartMenuShortcut": true,
-    "shortcutName": "Heavyweight Fishing"
+    "shortcutName": "Heavyweight Fishing",
+    "artifactName": "Heavyweight-Fishing-Setup-${version}.exe"
   },
   "portable": {
-    "artifactName": "${productName}-Portable-${version}.exe"
+    "artifactName": "Heavyweight-Fishing-Portable-${version}.exe"
   }
 }

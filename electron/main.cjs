@@ -51,7 +51,7 @@ function startLocalServer(distDir) {
     if (relPath === '/' || relPath === '') relPath = '/index.html';
 
     let filePath = path.resolve(resolvedRoot, '.' + relPath);
-    if (!filePath.startsWith(resolvedRoot)) {
+    if (filePath !== resolvedRoot && !filePath.startsWith(resolvedRoot + path.sep)) {
       res.writeHead(403);
       res.end('Forbidden');
       return;
@@ -194,6 +194,9 @@ if (!gotLock) {
   app.on('window-all-closed', () => {
     if (localServer) {
       try {
+        if (typeof localServer.closeAllConnections === 'function') {
+          localServer.closeAllConnections();
+        }
         localServer.close();
       } catch {
         // ignore
